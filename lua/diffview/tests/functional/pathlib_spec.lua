@@ -219,6 +219,36 @@ describe("diffview.path", function()
   end)
 
   describe("normalize()", function()
+    it("normalizes paths in a fast event", function()
+      -- The first deprecation warning is emitted only once per process.
+      -- A prior call on the main thread would mask the error in the timer.
+      local plugin = vim.api.nvim_get_runtime_file("plugin/diffview.lua", false)[1]
+      local script = [[
+        vim.opt.rtp:prepend(vim.env.DV_ROOT)
+        local pl = require("diffview.path").PathLib({ os = "unix", cwd = "/repo" })
+        local timer = assert(vim.uv.new_timer())
+        local ok, err
+        timer:start(0, 0, function()
+          timer:close()
+          ok, err = pcall(function()
+            assert(pl:normalize("dir/../file") == "file")
+            assert(pl:normalize("file", { absolute = false }) == "file")
+            assert(pl:normalize("file", { absolute = true }) == "/repo/file")
+          end)
+        end)
+        assert(vim.wait(2000, function() return ok ~= nil end))
+        assert(ok, err)
+      ]]
+      local result = vim
+        .system({ vim.v.progpath, "--headless", "-u", "NONE", "-i", "NONE", "-n", "-l", "-" }, {
+          stdin = script,
+          env = { DV_ROOT = vim.fn.fnamemodify(plugin, ":h:h") },
+          text = true,
+        })
+        :wait(5000)
+      assert.equals(0, result.code, result.stderr)
+    end)
+
     it("works for UNIX paths", function()
       local pl = PathLib({ os = "unix" })
 
